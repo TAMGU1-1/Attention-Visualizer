@@ -981,7 +981,7 @@ export default function Home() {
   const qkvColumnLabels = dimensionLabels(qkvDimension);
 
   return (
-    <main className="min-h-screen bg-gray-100 p-6 md:p-10">
+    <main className="flex-1 bg-gray-100 p-6 md:p-10">
       <div className="mx-auto max-w-6xl rounded-xl bg-white p-6 shadow-lg md:p-8">
         <h1 className="mb-3 text-center text-4xl font-bold">
           Transformer Visualizer
