@@ -2,12 +2,6 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 
-import {
-  cosineSimilarity,
-  dotProduct,
-  multiplyVectorByMatrix,
-  softmax,
-} from "@/lib/linalg";
 import { loadBertModel } from "@/lib/bertModel";
 import { runBertAttention } from "@/lib/bertPipeline";
 import {
@@ -19,10 +13,6 @@ import {
   searchVocabularyByQuery,
 } from "@/lib/vocabLens";
 
-// GloVe mode: 50d pretrained embeddings, but untrained (random) Wq/Wk/Wv.
-const EMBEDDING_DIMENSION = 50;
-const QKV_DIMENSION = 8;
-
 function dimensionLabels(length) {
   return Array.from({ length }, (_, index) => `d${index}`);
 }
@@ -32,71 +22,6 @@ const QKV_HELPER_TEXT = {
   key: "이 토큰이 '무엇을 가졌는지'를 알리는 벡터 — 책 제목에 해당합니다.",
   value: "이 토큰이 '실제로 전달할 내용' — 책 내용에 해당합니다.",
 };
-
-function createRandomVector(length) {
-  return Array.from({ length }, () =>
-    Number((Math.random() * 2 - 1).toFixed(2))
-  );
-}
-
-function createRandomMatrix(rows, columns) {
-  return Array.from({ length: rows }, () =>
-    createRandomVector(columns)
-  );
-}
-
-function findNearestEmbeddingTokens(
-  data,
-  selectedIndex,
-  limit = 5
-) {
-  return data
-    .map((item, index) => ({
-      token: item.token,
-      index,
-      similarity: cosineSimilarity(
-        data[selectedIndex].embedding, //QKV가 랜덤이라서 일단 임베딩 벡터로 유사도 결과내는걸로 함
-        item.embedding
-      ),
-    }))
-    .filter((item) => item.index !== selectedIndex)
-    .sort((a, b) => b.similarity - a.similarity)
-    .slice(0, limit);
-}
-
-function calculateRawScores(data) {
-  return data.map((queryItem) =>
-    data.map((keyItem) => dotProduct(queryItem.query, keyItem.key))
-  );
-}
-
-function scaleScores(rawScores) {
-  return rawScores.map((row) =>
-    row.map((score) => score / Math.sqrt(QKV_DIMENSION))
-  );
-}
-
-function applySoftmaxRows(scaledScores) {
-  return scaledScores.map((row) => softmax(row));
-}
-
-function calculateOutputProjection(outputs, outputWeight) {
-  return outputs.map((output) =>
-    multiplyVectorByMatrix(output, outputWeight)
-  );
-}
-
-function calculateAttentionOutputs(data, attentionMatrix) {
-  return attentionMatrix.map((attentionRow) =>
-    Array.from({ length: QKV_DIMENSION }, (_, dimensionIndex) =>
-      attentionRow.reduce(
-        (sum, attentionWeight, tokenIndex) =>
-          sum + attentionWeight * data[tokenIndex].value[dimensionIndex],
-        0
-      )
-    )
-  );
-}
 
 function VectorList({
   data,
@@ -824,8 +749,6 @@ function LogitLensPanel({ model, tokenData, selectedQueryIndex, layerIndex }) {
 }
 
 function ModelControls({
-  modelSource,
-  onChangeModelSource,
   manifest,
   layerIndex,
   onChangeLayer,
@@ -833,39 +756,13 @@ function ModelControls({
   onChangeHead,
   loadingStage,
 }) {
-  const isBert = modelSource === "bert";
-
   const selectClassName =
     "rounded-md border border-gray-300 bg-white px-2 py-1 text-sm font-mono outline-none focus:border-blue-500";
 
   return (
     <div className="mb-6 rounded-lg border border-gray-200 bg-slate-50 p-4">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-gray-700">Weights</span>
-
-          <div className="flex overflow-hidden rounded-md border border-gray-300">
-            {[
-              ["bert", "Pretrained BERT"],
-              ["glove", "GloVe + random"],
-            ].map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => onChangeModelSource(value)}
-                className={`px-3 py-1.5 text-sm font-medium transition ${
-                  modelSource === value
-                    ? "bg-blue-600 text-white"
-                    : "bg-white text-gray-600 hover:bg-blue-50"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {isBert && manifest && (
+        {manifest && (
           <>
             <label className="flex items-center gap-2 text-sm text-gray-700">
               Layer
@@ -907,24 +804,16 @@ function ModelControls({
       </div>
 
       <p className="mt-3 text-sm text-gray-500">
-        {isBert ? (
-          manifest ? (
-            <>
-              <span className="font-mono">{manifest.modelId}</span> —{" "}
-              {manifest.hiddenSize}차원 · {manifest.numLayers}개 층 ·{" "}
-              {manifest.numHeads}개 헤드 · head_dim {manifest.headDim}. 모든
-              값이 학습된 체크포인트에서 나오므로 같은 문장은 항상 같은 결과가
-              됩니다.
-            </>
-          ) : (
-            "학습된 가중치를 받는 중입니다 (약 9MB, 이후에는 캐시를 씁니다)…"
-          )
-        ) : (
+        {manifest ? (
           <>
-            GloVe 임베딩은 학습된 것이지만 W<sub>Q</sub>/W<sub>K</sub>/W
-            <sub>V</sub>는 실행할 때마다 새로 뽑는 난수입니다 — 계산은 진짜지만
-            attention 패턴에는 의미가 없습니다. 학습 전/후 비교용입니다.
+            <span className="font-mono">{manifest.modelId}</span> —{" "}
+            {manifest.hiddenSize}차원 · {manifest.numLayers}개 층 ·{" "}
+            {manifest.numHeads}개 헤드 · head_dim {manifest.headDim}. 모든
+            값이 학습된 체크포인트에서 나오므로 같은 문장은 항상 같은 결과가
+            됩니다.
           </>
+        ) : (
+          "학습된 가중치를 받는 중입니다 (약 9MB, 이후에는 캐시를 씁니다)…"
         )}
       </p>
     </div>
@@ -977,75 +866,6 @@ function AttentionDistribution({
   );
 }
 
-function OutputSimilarWords({
-  data,
-  selectedQueryIndex,
-}) {
-  if (
-    data.length === 0 ||
-    selectedQueryIndex === null
-  ) {
-    return null;
-  }
-
-  const similarWords =
-    findNearestEmbeddingTokens(
-      data,
-      selectedQueryIndex
-    );
-
-  return (
-    <div className="mt-8 rounded-lg border p-5">
-      <h2 className="text-xl font-bold">
-        Attention Output Similar Words
-      </h2>
-
-      <p className="mt-2 text-sm text-gray-500">
-        Each token&apos;s embedding is compared with all other token embeddings
-        using cosine similarity to find the most similar words. Note this
-        compares the vectors that <em>enter</em> attention, not the projected
-        output.
-      </p>
-
-      <p className="mt-2 text-sm text-gray-500">
-        Selected Token :
-        <span className="font-semibold text-blue-700">
-          {" "}
-          {data[selectedQueryIndex].token}
-        </span>
-      </p>
-
-      <div className="mt-5 space-y-3">
-        {similarWords.map((item, index) => (
-          <div
-            key={`${item.token}-${item.index}`}
-            className="rounded-lg bg-gray-50 p-3"
-          >
-            <div className="flex justify-between">
-              <span>
-                {index + 1}. {item.token}
-              </span>
-
-              <span className="font-mono">
-                {item.similarity.toFixed(4)}
-              </span>
-            </div>
-
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-gray-200">
-              <div
-                className="h-full rounded-full bg-orange-500"
-                style={{
-                  width: `${((item.similarity + 1) / 2) * 100}%`,
-                }}
-              />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export default function Home() {
   const [sentence, setSentence] = useState("The cat sat on the chair.");
   const [tokenData, setTokenData] = useState([]);
@@ -1056,38 +876,20 @@ export default function Home() {
     useState(null);
   const [error, setError] = useState("");
 
-  // "bert" = pretrained weights, "glove" = GloVe embeddings + random Wq/Wk/Wv.
-  const [modelSource, setModelSource] = useState("bert");
   const [layerIndex, setLayerIndex] = useState(0);
   const [headIndex, setHeadIndex] = useState(0);
 
   const [qkvTab, setQkvTab] = useState("query");
   const [scoreTab, setScoreTab] = useState("raw");
 
-  // 처음 딱 한 번만 사전 담은 useState 실행해서 받아온 걸 저장
-  const [embeddings, setEmbeddings] = useState(null);
   const [bertModel, setBertModel] = useState(null);
   const [loadingStage, setLoadingStage] = useState(null);
 
-  // Each mode's assets are fetched only when that mode is first selected —
-  // the BERT weights are ~9MB and the GloVe dictionary ~4MB.
+  // The BERT weights (~9MB) are fetched once on first load, then cached.
   useEffect(() => {
     let cancelled = false;
 
-    if (modelSource === "glove" && !embeddings) {
-      fetch("/glove-50d.json")
-        .then((res) => res.json())
-        .then((dict) => {
-          if (cancelled) return;
-          setEmbeddings(dict);
-          setLoadingStage(null);
-        })
-        .catch(() => {
-          if (!cancelled) setLoadingStage(null);
-        });
-    }
-
-    if (modelSource === "bert" && !bertModel) {
+    if (!bertModel) {
       loadBertModel(undefined, (stage) => {
         if (!cancelled) setLoadingStage(stage);
       })
@@ -1106,17 +908,13 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, [modelSource, embeddings, bertModel]);
+  }, [bertModel]);
 
-  const isReady =
-    modelSource === "bert" ? bertModel !== null : embeddings !== null;
+  const isReady = bertModel !== null;
 
   // Derived rather than stored, so the effect above never calls setState
   // synchronously just to show the first label.
-  const loadingLabel = isReady
-    ? null
-    : (loadingStage ??
-      (modelSource === "bert" ? "manifest" : "GloVe dictionary"));
+  const loadingLabel = isReady ? null : (loadingStage ?? "manifest");
 
   function clearResults() {
     setTokenData([]);
@@ -1166,116 +964,24 @@ export default function Home() {
     }
 
     setError("");
-
-    if (modelSource === "bert") {
-      calculateWithBert(trimmedSentence, layerIndex, headIndex);
-      return;
-    }
-
-    const tokens = trimmedSentence.split(/\s+/);
-
-    const queryWeight = createRandomMatrix(
-      EMBEDDING_DIMENSION,
-      QKV_DIMENSION
-    );
-
-    const keyWeight = createRandomMatrix(
-      EMBEDDING_DIMENSION,
-      QKV_DIMENSION
-    );
-
-    const valueWeight = createRandomMatrix(
-      EMBEDDING_DIMENSION,
-      QKV_DIMENSION
-    );
-
-    const outputWeight = createRandomMatrix(
-      QKV_DIMENSION,
-      EMBEDDING_DIMENSION
-    );
-
-    const calculatedData = tokens.map((token) => {
-      const lookupKey = token
-        .toLowerCase()
-        .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, ""); //양 끝 문장부호 제거 후 GloVe 소문자 사전에서 조회
-      const found = embeddings[lookupKey]; //사전에서 벡터 꺼내기
-      const embedding = found ?? createRandomVector(EMBEDDING_DIMENSION);
-      const isOOV = !found;
-
-      const query = multiplyVectorByMatrix(
-        embedding,
-        queryWeight
-      );
-
-      const key = multiplyVectorByMatrix(
-        embedding,
-        keyWeight
-      );
-
-      const value = multiplyVectorByMatrix(
-        embedding,
-        valueWeight
-      );
-
-      return {
-        token,
-        isOOV,
-        embedding,
-        query,
-        key,
-        value,
-      };
-    });
-
-    const calculatedRawScores = calculateRawScores(calculatedData);
-    const calculatedScaledScores = scaleScores(calculatedRawScores);
-    const calculatedAttentionMatrix = applySoftmaxRows(
-      calculatedScaledScores
-    );
-
-    const attentionOutputs = calculateAttentionOutputs(
-      calculatedData,
-      calculatedAttentionMatrix
-    );
-
-    const projectedOutputs = calculateOutputProjection(
-      attentionOutputs,
-      outputWeight
-    );
-
-    const finalData = calculatedData.map((item, index) => ({
-      ...item,
-      output: attentionOutputs[index],
-      projectedOutput: projectedOutputs[index],
-    }));
-
-    setTokenData(finalData);
-    setRawScores(calculatedRawScores);
-    setScaledScores(calculatedScaledScores);
-    setAttentionMatrix(calculatedAttentionMatrix);
-    setSelectedQueryIndex(0);
+    calculateWithBert(trimmedSentence, layerIndex, headIndex);
   }
 
   const tokenLabels = tokenData.map((item) =>
     item.isOOV ? `${item.token} *` : item.token
   );
-  const hasOOVTokens = tokenData.some((item) => item.isOOV);
 
-  const isBert = modelSource === "bert";
-
-  // Dimensions come from the data itself: 50/8 for GloVe, 128/64 for bert-tiny.
+  // Dimensions come from the data itself: 128/64 for bert-tiny.
   const embeddingDimension =
-    tokenData[0]?.embedding.length ??
-    (isBert ? bertModel?.manifest.hiddenSize ?? 128 : EMBEDDING_DIMENSION);
+    tokenData[0]?.embedding.length ?? bertModel?.manifest.hiddenSize ?? 128;
   const qkvDimension =
-    tokenData[0]?.query.length ??
-    (isBert ? bertModel?.manifest.headDim ?? 64 : QKV_DIMENSION);
+    tokenData[0]?.query.length ?? bertModel?.manifest.headDim ?? 64;
 
   const embeddingColumnLabels = dimensionLabels(embeddingDimension);
   const qkvColumnLabels = dimensionLabels(qkvDimension);
 
   return (
-    <main className="min-h-screen bg-gray-100 p-6 md:p-10">
+    <main className="flex-1 bg-gray-100 p-6 md:p-10">
       <div className="mx-auto max-w-6xl rounded-xl bg-white p-6 shadow-lg md:p-8">
         <h1 className="mb-3 text-center text-4xl font-bold">
           Transformer Visualizer
@@ -1286,14 +992,6 @@ export default function Home() {
         </p>
 
         <ModelControls
-          modelSource={modelSource}
-          onChangeModelSource={(next) => {
-            setModelSource(next);
-            setLayerIndex(0);
-            setHeadIndex(0);
-            clearResults();
-            setError("");
-          }}
           manifest={bertModel?.manifest}
           layerIndex={layerIndex}
           onChangeLayer={(next) => {
@@ -1316,40 +1014,38 @@ export default function Home() {
           onChange={(event) => setSentence(event.target.value)}
         />
 
-        {isBert && (
-          <div className="mt-2 space-y-1 text-sm text-gray-500">
-            <p>
-              문장 어디에나 <span className="font-mono">[MASK]</span>를 넣을 수
-              있습니다 —{" "}
-              <button
-                type="button"
-                onClick={() => setSentence("The cat sat on the [MASK].")}
-                className="font-mono text-blue-700 underline decoration-dotted underline-offset-2"
-              >
-                The cat sat on the [MASK].
-              </button>{" "}
-              그 토큰을 고르면 모델이 빈칸을 채웁니다.
-            </p>
+        <div className="mt-2 space-y-1 text-sm text-gray-500">
+          <p>
+            문장 어디에나 <span className="font-mono">[MASK]</span>를 넣을 수
+            있습니다 —{" "}
+            <button
+              type="button"
+              onClick={() => setSentence("The cat sat on the [MASK].")}
+              className="font-mono text-blue-700 underline decoration-dotted underline-offset-2"
+            >
+              The cat sat on the [MASK].
+            </button>{" "}
+            그 토큰을 고르면 모델이 빈칸을 채웁니다.
+          </p>
 
-            <p>
-              Query가 실제로 &ldquo;검색&rdquo;하는 것을 보려면 —{" "}
-              <button
-                type="button"
-                onClick={() => {
-                  setSentence("The visualizing kitten sat.");
-                  setLayerIndex(0);
-                  setHeadIndex(1);
-                }}
-                className="font-mono text-blue-700 underline decoration-dotted underline-offset-2"
-              >
-                The visualizing kitten sat.
-              </button>{" "}
-              (layer 0 · head 1) — <span className="font-mono">visual</span>이
-              뒤에 붙을 조각 <span className="font-mono">##izing</span>을
-              찾아냅니다.
-            </p>
-          </div>
-        )}
+          <p>
+            Query가 실제로 &ldquo;검색&rdquo;하는 것을 보려면 —{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setSentence("The visualizing kitten sat.");
+                setLayerIndex(0);
+                setHeadIndex(1);
+              }}
+              className="font-mono text-blue-700 underline decoration-dotted underline-offset-2"
+            >
+              The visualizing kitten sat.
+            </button>{" "}
+            (layer 0 · head 1) — <span className="font-mono">visual</span>이
+            뒤에 붙을 조각 <span className="font-mono">##izing</span>을
+            찾아냅니다.
+          </p>
+        </div>
 
         {error && (
           <p className="mt-2 text-sm text-red-600">{error}</p>
@@ -1382,29 +1078,20 @@ export default function Home() {
                 selectedQueryIndex={selectedQueryIndex}
               />
 
-              {isBert ? (
-                <>
-                  <VocabularyLens
-                    model={bertModel}
-                    tokenData={tokenData}
-                    selectedQueryIndex={selectedQueryIndex}
-                    layerIndex={layerIndex}
-                    headIndex={headIndex}
-                  />
+              <VocabularyLens
+                model={bertModel}
+                tokenData={tokenData}
+                selectedQueryIndex={selectedQueryIndex}
+                layerIndex={layerIndex}
+                headIndex={headIndex}
+              />
 
-                  <LogitLensPanel
-                    model={bertModel}
-                    tokenData={tokenData}
-                    selectedQueryIndex={selectedQueryIndex}
-                    layerIndex={layerIndex}
-                  />
-                </>
-              ) : (
-                <OutputSimilarWords
-                  data={tokenData}
-                  selectedQueryIndex={selectedQueryIndex}
-                />
-              )}
+              <LogitLensPanel
+                model={bertModel}
+                tokenData={tokenData}
+                selectedQueryIndex={selectedQueryIndex}
+                layerIndex={layerIndex}
+              />
             </div>
           </div>
         )}
@@ -1418,15 +1105,11 @@ export default function Home() {
           <FlowStage
             title="Input Embedding"
             formula={
-              isBert ? (
-                <>
-                  LayerNorm(E<sub>token</sub> + E<sub>position</sub> + E
-                  <sub>segment</sub>) · dimension {embeddingDimension}
-                  {layerIndex > 0 && ` → hidden state entering layer ${layerIndex}`}
-                </>
-              ) : (
-                <>GloVe embedding · dimension {embeddingDimension}</>
-              )
+              <>
+                LayerNorm(E<sub>token</sub> + E<sub>position</sub> + E
+                <sub>segment</sub>) · dimension {embeddingDimension}
+                {layerIndex > 0 && ` → hidden state entering layer ${layerIndex}`}
+              </>
             }
           >
             <MatrixHeatmap
@@ -1439,13 +1122,9 @@ export default function Home() {
               selectedRowIndex={selectedQueryIndex}
               onSelectRow={setSelectedQueryIndex}
               helperText={
-                isBert
-                  ? layerIndex > 0
-                    ? `Hidden state entering layer ${layerIndex} — the output of every earlier layer (attention + feed-forward).`
-                    : "Token, position and segment embeddings summed, then LayerNorm. [CLS]/[SEP] are BERT's own special tokens."
-                  : hasOOVTokens
-                    ? "각 행이 토큰 하나의 학습된 임베딩 벡터입니다. * = GloVe 1만 단어 사전에 없어서 난수 벡터로 대체된 단어."
-                    : "각 행이 토큰 하나의 학습된 임베딩 벡터입니다."
+                layerIndex > 0
+                  ? `Hidden state entering layer ${layerIndex} — the output of every earlier layer (attention + feed-forward).`
+                  : "Token, position and segment embeddings summed, then LayerNorm. [CLS]/[SEP] are BERT's own special tokens."
               }
             />
           </FlowStage>
@@ -1453,25 +1132,14 @@ export default function Home() {
           <FlowConnector label="× Wq / Wk / Wv" />
 
           <FlowStage
-            title={
-              isBert
-                ? `Query · Key · Value — layer ${layerIndex}, head ${headIndex}`
-                : "Query · Key · Value"
-            }
+            title={`Query · Key · Value — layer ${layerIndex}, head ${headIndex}`}
             formula={
-              isBert ? (
-                <>
-                  Q = X·W<sub>Q</sub> + b<sub>Q</sub> &nbsp; K = X·W<sub>K</sub>{" "}
-                  + b<sub>K</sub> &nbsp; V = X·W<sub>V</sub> + b<sub>V</sub>{" "}
-                  &nbsp;·&nbsp; sliced to head {headIndex} ({qkvDimension} of{" "}
-                  {embeddingDimension} dims)
-                </>
-              ) : (
-                <>
-                  Q = X·W<sub>Q</sub> &nbsp; K = X·W<sub>K</sub> &nbsp; V =
-                  X·W<sub>V</sub>
-                </>
-              )
+              <>
+                Q = X·W<sub>Q</sub> + b<sub>Q</sub> &nbsp; K = X·W<sub>K</sub>{" "}
+                + b<sub>K</sub> &nbsp; V = X·W<sub>V</sub> + b<sub>V</sub>{" "}
+                &nbsp;·&nbsp; sliced to head {headIndex} ({qkvDimension} of{" "}
+                {embeddingDimension} dims)
+              </>
             }
           >
             <TabBar
@@ -1608,11 +1276,7 @@ export default function Home() {
               collapseAfter={16}
               selectedRowIndex={selectedQueryIndex}
               onSelectRow={setSelectedQueryIndex}
-              helperText={
-                isBert
-                  ? `head ${headIndex}의 W_O 부분이 ${qkvDimension}차원 출력을 ${embeddingDimension}차원으로 되돌립니다. 실제 모델에서는 모든 head의 결과를 합친 뒤 bias·residual·LayerNorm이 붙습니다.`
-                  : "Attention 출력을 임베딩 차원으로 되돌린 값입니다."
-              }
+              helperText={`head ${headIndex}의 W_O 부분이 ${qkvDimension}차원 출력을 ${embeddingDimension}차원으로 되돌립니다. 실제 모델에서는 모든 head의 결과를 합친 뒤 bias·residual·LayerNorm이 붙습니다.`}
             />
           </FlowStage>
         </div>

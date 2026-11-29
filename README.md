@@ -15,16 +15,7 @@ npm run dev
 
 http://localhost:3000
 
-## 두 가지 가중치 모드
-
-| 모드 | 임베딩 | W<sub>Q</sub>/W<sub>K</sub>/W<sub>V</sub> | 결과 |
-|---|---|---|---|
-| **Pretrained BERT** (기본) | bert-tiny 학습된 임베딩 | **학습된 가중치** | 항상 동일 |
-| **GloVe + random** | GloVe 50d | 매번 새로 뽑는 난수 | 매번 다름 |
-
-GloVe 모드는 "계산 과정"만 실제이고 attention 패턴에는 의미가 없습니다. 학습 전/후를 비교하는 용도로 남겨둔 것입니다.
-
-### Pretrained BERT 모드에서 실제로 계산하는 것
+## 실제로 계산하는 것
 
 `google/bert_uncased_L-2_H-128_A-2` (bert-tiny, 128d · 2 layers · 2 heads · head_dim 64)의 가중치를 그대로 사용합니다. 추론 라이브러리를 쓰지 않고 **브라우저에서 직접 순전파를 돌립니다.**
 
@@ -68,7 +59,7 @@ node scripts/inspect-model.mjs bert-base-uncased   # 텐서 이름/모양 확인
 | `core.f32.bin` | 1.95 MB | position/LayerNorm/Q·K·V·O/FFN/MLM 헤드 |
 | `vocab.txt` | 0.22 MB | WordPiece 어휘 |
 
-JSON이 아니라 바이너리인 이유: 임베딩만 390만 개 실수라 텍스트로는 약 30MB가 됩니다. 가중치는 선택한 모드에서 처음 필요할 때만 받습니다.
+JSON이 아니라 바이너리인 이유: 임베딩만 390만 개 실수라 텍스트로는 약 30MB가 됩니다. 가중치는 처음 접속할 때 한 번 받고, 이후엔 캐시를 씁니다.
 
 ## 구조
 

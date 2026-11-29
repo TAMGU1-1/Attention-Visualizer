@@ -43,9 +43,5 @@ next-env.d.ts
 # 잘못 생성된 중첩 폴더 (node_modules/.next junk)
 /attention-visualizer/
 
-# glove 원본은 용량이 커서 커밋 금지 (결과물 public/glove-50d.json 만 커밋)
-scripts/*.zip
-scripts/*.txt
-
 # HuggingFace 원본 체크포인트 캐시 (결과물 public/models/ 만 커밋)
 scripts/.cache/

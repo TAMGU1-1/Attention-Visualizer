@@ -65,7 +65,9 @@ export function createBertModel({
   coreBuffer,
   embeddingBuffer,
 }) {
-  const vocabList = vocabText.split("\n");
+  // \r?\n: on Windows, git (core.autocrlf) can check vocab.txt out with CRLF
+  // line endings; splitting on "\n" alone would leave "\r" on every token.
+  const vocabList = vocabText.split(/\r?\n/);
   if (vocabList.at(-1) === "") vocabList.pop();
 
   const core = new Float32Array(coreBuffer);
